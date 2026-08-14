@@ -695,6 +695,14 @@ fmha_batch_prefill_select_kv_load_mode(ck_tile::index_t page_block_size,
     const auto kv_pool_bytes = static_cast<ck_tile::long_index_t>(num_total_pages) *
                                static_cast<ck_tile::long_index_t>(batch_stride_k) *
                                static_cast<ck_tile::long_index_t>(element_bytes);
+    // ROCm/rocm-libraries#10180 (additive to #9214): a scattered single-token
+    // paged-KV layout (page_size=1 LINEAR + SGLANG_PAGE_TABLE_1D, e.g. MiniMax-M3
+    // under causal chunked prefill with a prefix cache, q_len != kv_len) must
+    // always use the 64-bit-safe GLOBAL_LOAD_LDS path. The page_block_size==1
+    // BUFFER_LOAD gather faults on gfx950 even for in-bounds addresses #9214
+    // considers safe (the V-gather underflows by prefix_len-page_size pages).
+    if(page_block_size == 1)
+        return ck_tile::BlockAttentionKVCacheLoadModeEnum::GLOBAL_LOAD_LDS;
     return (page_block_size < kN0 && kv_pool_bytes > INT32_MAX)
                ? ck_tile::BlockAttentionKVCacheLoadModeEnum::GLOBAL_LOAD_LDS
                : ck_tile::BlockAttentionKVCacheLoadModeEnum::BUFFER_LOAD;
